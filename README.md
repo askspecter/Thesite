@@ -1,47 +1,71 @@
-# Arus — Social trading on-chain di Robinhood Chain
+# Arus — social trading for Pons tokens on Robinhood Chain
 
-Website trading memecoin/token on-chain di **Robinhood Chain** (chain ID 4663) yang dilengkapi fitur sosial:
-token yang sedang tren, peringkat trader, ikuti trader, feed, dan salin trade dengan satu ketukan.
-Transaksi memakai **dompet Anda sendiri** (MetaMask, Rabby, dll.) dan dieksekusi lewat **Uniswap V2** resmi di Robinhood Chain.
+Arus is a mobile-first web app for discovering and trading **Pons** memecoins on
+**Robinhood Chain** (chain id 4663). It reads everything straight from the chain:
+there is no backend, no account and no tracking.
 
-> Arus tidak berafiliasi dengan Robinhood maupun aplikasi lain. Memecoin sangat berisiko. Banyak token baru adalah
-> penipuan (rug pull/honeypot), jadi jangan memakai uang yang tidak siap hilang.
+## Features
 
-## Fitur
-| Halaman | Isi |
-|---|---|
-| **Beranda** | Nilai portofolio, Deposit, Top trader, daftar token: **Tren / Naik / Baru / ★ Pantau**, filter likuiditas |
-| **Cari** | Cari token berdasarkan nama/simbol, atau tempel alamat kontrak token maupun dompet |
-| **Feed** | Transaksi trader yang Anda ikuti, transaksi "paus" (≥ $500), dan semua transaksi. Ada tombol **Salin** di tiap transaksi beli |
-| **Trader** | Peringkat PnL per 1 jam / 6 jam / 24 jam, win rate, volume, tombol ikuti, dan sembunyikan bot |
-| **Profil trader** | PnL, posisi per token, riwayat, dan tombol ikuti / ubah nama / salin trade |
-| **Halaman token** | Grafik candlestick (1m–1j), market cap, likuiditas, volume, beli/jual, top trader, transaksi terbaru, peringatan risiko (likuiditas habis, simbol ganda, token baru), serta tombol **Beli / Jual** |
-| **Beli / Jual** | Perkiraan hasil, minimal diterima, dampak harga, slippage, simulasi transaksi sebelum dikirim ke dompet, dan approve otomatis saat menjual |
-| **Profil** | Saldo ETH dan token beserta PnL, aktivitas, Deposit, pengaturan, kunci PIN, dan hapus data |
-| **Notifikasi copy-trade** | Saat trader yang Anda ikuti membeli, muncul notifikasi dengan tombol **Salin** |
+- **Home**: tabs for Trending, New launches, Graduating (bonding-curve progress),
+  Graduated (trading on Uniswap V4) and your Watchlist. A minimum-liquidity filter hides
+  dead tokens.
+- **Token page**: price chart (1m–1h candles), market cap, curve progress toward
+  graduation, creator, risk badges (emptied curve, low liquidity, duplicate ticker, new),
+  live trades and the token's top traders by PnL.
+- **Buy / sell** from your own wallet:
+  - *Before graduation*: directly on the token's Pons bonding curve (1% fee).
+  - *After graduation*: through the Uniswap Universal Router on the token's V4 pool
+    (selling uses Permit2 approvals).
+  - Every transaction is simulated first, with your slippage limit applied.
+- **Traders**: a leaderboard by realized + unrealized PnL (1h / 6h / 24h), win rate and
+  volume. Bots can be hidden. Each trader has a profile with positions, history and the
+  tokens they launched.
+- **Follow & copy**: follow traders. When one of them buys, you get an alert (in-app, and
+  optionally a browser notification) with a one-tap **Copy** button that opens a pre-filled
+  buy.
+- **Feed**: trades from people you follow, whale trades (≥ $300) or all trades.
+- **Profile**: wallet balances, PnL per holding, activity and settings (slippage, quick-buy
+  amounts, history window, RPC).
+- **Privacy**: the optional PIN screen lock, follows, watchlist and cache are stored only
+  in this browser. The app only talks to the RPC you choose. Arus never asks for a seed
+  phrase or private key.
 
-## Cara kerja (tanpa server, private)
-- Semua data dibaca **langsung dari RPC Robinhood Chain** di browser Anda: event `Swap` dan `PairCreated` Uniswap V2, `Transfer`, dan Multicall3. Tidak ada backend, tidak ada akun, dan tidak ada analytics atau pelacak.
-- Daftar trader yang diikuti, pantauan, pengaturan, dan cache disimpan hanya di browser (localStorage/IndexedDB).
-- Kunci privat tidak pernah meninggalkan dompet Anda. Setiap transaksi harus Anda setujui di dompet.
-- Kunci PIN opsional mengunci layar aplikasi di perangkat tersebut.
-- Catatan: transaksi blockchain sifatnya publik dan bisa dilihat siapa pun lewat alamat dompet.
+## How the data works
 
-Alamat kontrak (dari `deployments/json/4663.json` di repo resmi Uniswap, sudah dicek on-chain):
-UniswapV2Factory `0x8bceaa40…937f`, UniswapV2Router02 `0x89e5db8b…9eba`, WETH `0x0bd7d308…ad73`, USDG `0x5fc5360d…d168`. Semuanya ada di `src/config.ts`.
+All data comes from the public RPC `https://rpc.mainnet.chain.robinhood.com`.
 
-## Menjalankan
+- New tokens come from the Pons factory's launch events
+  (`0x7ed598bcef8bd9edd8c97a195c6d13f40801ec7e`).
+- Curve trades come from each bonding curve's Buy / Sell events.
+- Graduated tokens are found from graduation events. Their trades come from the
+  Uniswap V4 PoolManager's Swap events for the Pons pool (native ETH / token, fee 0,
+  tick spacing 200, Pons hook `0xe5e702641ea86f4ae6cc3cdaed2b886f976be044`).
+- The ETH/USD price comes from the WETH/USDG Uniswap V2 pair.
+- Results are cached in IndexedDB, so later visits only fetch new blocks.
+
+## Limitations
+
+- Only Pons tokens priced in ETH are supported. A minority of Pons curves are priced in
+  other tokens; those are not shown.
+- Copy trading is one tap, not automatic. No app can trade from your wallet without your
+  signature.
+- Trader history is limited to the window you load (1–24 hours). The public RPC rate-limits
+  heavy use; you can set your own RPC in Profile.
+- Selling graduated tokens through Permit2 is implemented and simulated before sending,
+  but hasn't been exercised with real funds yet.
+- Memecoins are extremely risky. Many tokens go to zero.
+
+Arus is an independent interface. It is not affiliated with Robinhood, Pons or any other
+trading app.
+
+## Development
+
 ```bash
 npm install
-npm run dev      # mode pengembangan
-npm run build    # hasil statis di folder dist/
+npm run dev      # dev server
+npm run build    # static site in dist/
+npm run preview  # serve the build
 ```
-Isi folder `dist/` bisa diunggah ke hosting statis mana pun, misalnya GitHub Pages, Netlify, atau Cloudflare Pages, atau dijalankan di komputer sendiri.
-Di HP, buka alamat situs dari **browser di dalam aplikasi dompet** (MetaMask/Rabby/Coinbase Wallet) agar dompet bisa terhubung.
 
-## Batasan
-- Hanya pair **Uniswap V2** yang dipasangkan dengan WETH atau USDG yang diindeks. Pool V3/V4 belum termasuk.
-- Statistik dihitung dari rentang data yang dimuat (1, 6, atau 24 jam; atur di Profil → Pengaturan).
-- Tidak ada jumlah "followers", karena itu butuh server pusat.
-- "Salin trade" berupa notifikasi dan pembelian satu ketukan. Pembelian otomatis tanpa persetujuan dompet tidak mungkin dilakukan tanpa menyerahkan kunci privat, jadi sengaja tidak dibuat.
-- RPC publik punya batas kecepatan. Untuk pemakaian berat, isi RPC sendiri (Alchemy/QuickNode/Chainstack) di Pengaturan.
+`dist/` is a static site. Host it on any static host (GitHub Pages, Cloudflare Pages,
+Netlify, IPFS…).

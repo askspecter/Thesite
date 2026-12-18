@@ -1,17 +1,17 @@
-// Semua data pengguna disimpan lokal di browser — tidak ada server.
+// All user data is stored locally in the browser — there is no server.
 import { DEFAULT_RPC } from './config';
 
 export interface Settings {
   rpc: string;
-  windowH: number; // berapa jam data on-chain yang dimuat
-  slippage: number; // persen
+  windowH: number; // hours of on-chain history to load
+  slippage: number; // percent
   hideBots: boolean;
-  presets: number[]; // jumlah ETH cepat untuk beli
-  copyAmount: number; // ETH default saat menyalin trade
+  presets: number[]; // quick-buy ETH amounts
+  copyAmount: number; // default ETH when copying a trade
   notify: boolean;
   pinHash: string;
   lockMin: number;
-  approveMax: boolean; // izin tak terbatas (lebih praktis, kurang aman)
+  approveMax: boolean; // unlimited approvals (convenient, less safe)
 }
 
 const DEF: Settings = {
@@ -25,12 +25,12 @@ function read<T>(k: string, d: T): T {
 function readRaw<T>(k: string, d: T): T {
   try { const v = localStorage.getItem('arus:' + k); return v ? JSON.parse(v) : d; } catch { return d; }
 }
-function write(k: string, v: unknown) { try { localStorage.setItem('arus:' + k, JSON.stringify(v)); } catch { /* penuh */ } }
+function write(k: string, v: unknown) { try { localStorage.setItem('arus:' + k, JSON.stringify(v)); } catch { /* storage full */ } }
 
 export const settings: Settings = read('settings', DEF);
 export function saveSettings(p: Partial<Settings>) { Object.assign(settings, p); write('settings', settings); }
 
-/** Trader yang diikuti: alamat -> nama panggilan */
+/** Followed traders: address -> nickname */
 export const follows: Record<string, { name: string; at: number }> = readRaw('follows', {});
 export function toggleFollow(a: string, name = ''): boolean {
   a = a.toLowerCase();
@@ -46,11 +46,11 @@ export function toggleWatch(t: string): boolean {
   write('watch', watch); return i < 0;
 }
 
-/** Token yang pernah dilihat/diperdagangkan, agar saldonya selalu dicek */
+/** Tokens viewed/traded, so their balances are always checked */
 export const myTokens: string[] = readRaw('mytokens', []);
 export function addMyToken(t: string) { t = t.toLowerCase(); if (!myTokens.includes(t)) { myTokens.push(t); write('mytokens', myTokens); } }
 
-/** Catatan transaksi lewat aplikasi ini, untuk menghitung modal (cost basis) */
+/** Trades made through this app, used for cost basis */
 export interface MyTrade { tx: string; ts: number; token: string; side: 'buy' | 'sell'; eth: number; amount: number; usd: number }
 export const myTrades: MyTrade[] = readRaw('mytrades', []);
 export function addMyTrade(t: MyTrade) { myTrades.unshift(t); if (myTrades.length > 1000) myTrades.length = 1000; write('mytrades', myTrades); }

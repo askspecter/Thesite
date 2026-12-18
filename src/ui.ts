@@ -1,4 +1,4 @@
-// Komponen kecil yang dipakai bersama: toast, sheet, ikon.
+// Shared UI bits: toasts, bottom sheets, icons.
 import { esc } from './format';
 
 export function toast(msg: string, type: '' | 'ok' | 'err' = '', action?: { label: string; run: () => void }, ms = 4500) {

@@ -4,7 +4,7 @@ export function esc(s: unknown): string {
 export const short = (a: string) => a.slice(0, 6) + '…' + a.slice(-4);
 
 const SUB = '₀₁₂₃₄₅₆₇₈₉';
-/** Harga kecil ditulis ringkas: 0.00000123 -> 0.0₅123 */
+/** Compact notation for tiny prices: 0.00000123 -> 0.0₅123 */
 export function price(v: number): string {
   if (!isFinite(v) || v <= 0) return '–';
   if (v >= 1000) return v.toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -33,8 +33,8 @@ export const cls = (v: number) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
 
 export function ago(ts: number): string {
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-  if (s < 60) return s + 'd';
+  if (s < 60) return s + 's';
   if (s < 3600) return Math.floor(s / 60) + 'm';
-  if (s < 86400) return Math.floor(s / 3600) + 'j';
-  return Math.floor(s / 86400) + 'h';
+  if (s < 86400) return Math.floor(s / 3600) + 'h';
+  return Math.floor(s / 86400) + 'd';
 }

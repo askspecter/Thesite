@@ -1,11 +1,11 @@
 import './style.css';
 import { formatUnits, parseEther, parseUnits, type Address } from 'viem';
-import { ix, sync, restore, onUpdate, onFollowedTrade, loadToken, resetIndex, liquidityOf, priceOf, ERC20_ABI, focus, type Swap } from './indexer';
+import { ix, sync, restore, onUpdate, onFollowedTrade, loadToken, resetIndex, liquidityOf, priceOf, progressOf, ERC20_ABI, focus, type Trade } from './indexer';
 import { wallet, discover, connect, disconnect, ensureChain, refreshBalances, onWallet } from './wallet';
 import { settings, saveSettings, toggleFollow, toggleWatch, renameFollow, clearAll, sha256, follows, addMyToken } from './store';
 import { resetClients, client } from './rpc';
 import { idbClear } from './db';
-import { quote, buy, sell, type Quote } from './trade';
+import { quote, buy, sell, venueOf, type Quote } from './trade';
 import { ui, home, search, feed, traders, trader, token, profile, traderBal } from './pages';
 import { toast, openSheet, closeSheet, sheetOpen, icon } from './ui';
 import { esc, short, usd, usdPrice, compact } from './format';
@@ -30,7 +30,7 @@ function render() {
   const key = r.name + '/' + r.arg;
   const changed = key !== lastRoute;
   lastRoute = key;
-  // pertahankan fokus & isi input saat render ulang
+  // keep focus & input value across re-renders
   const ae = document.activeElement as HTMLInputElement | null;
   const keep = ae && view.contains(ae) && ae.id ? { id: ae.id, v: ae.value, s: ae.selectionStart, e: ae.selectionEnd } : null;
   focus.clear();
@@ -55,13 +55,13 @@ function render() {
   }
   if (r.name === 'token') {
     const cv = document.getElementById('chart') as HTMLCanvasElement | null;
-    if (cv) drawCandles(cv, ix.swaps.filter((s) => s.token === r.arg), ui.tf);
+    if (cv) drawCandles(cv, ix.trades.filter((s) => s.token === r.arg), ui.tf);
   }
   if (changed) {
     window.scrollTo(0, 0);
-    if (r.name === 'token' && /^0x[0-9a-f]{40}$/.test(r.arg) && (!ix.tokens.has(r.arg) || !(ix.tokenPairs.get(r.arg) || []).length)) {
-      loadToken(r.arg).then((t) => { if (!t) view.innerHTML = `<div class="topbar"><button class="iconbtn" data-act="back">${icon('back')}</button><span>Token</span><span></span></div><div class="empty"><p>Alamat ini bukan token ERC-20 di Robinhood Chain</p></div>`; })
-        .catch((e) => toast('Gagal memuat token: ' + (e as Error).message, 'err'));
+    if (r.name === 'token' && /^0x[0-9a-f]{40}$/.test(r.arg) && !ix.tokens.has(r.arg)) {
+      loadToken(r.arg).then((t) => { if (!t) view.innerHTML = `<div class="topbar"><button class="iconbtn" data-act="back">${icon('back')}</button><span>Token</span><span></span></div><div class="empty"><p>This address is not a Pons token on Robinhood Chain</p></div>`; })
+        .catch((e) => toast('Could not load token: ' + (e as Error).message, 'err'));
     }
     if (r.name === 'trader' && /^0x[0-9a-f]{40}$/.test(r.arg)) void loadTraderBalances(r.arg);
   }
@@ -75,23 +75,23 @@ function scheduleRender() {
 function renderHeader() {
   const dot = ix.error ? 'err' : ix.syncing && !ix.loaded ? 'busy' : 'ok';
   hdr.innerHTML = `<div class="brand"><img src="./logo.svg" alt="" width="28" height="28"><b>Arus</b></div>
-    <span class="sync ${dot}" title="${ix.error ? esc(ix.error) : 'Data langsung dari Robinhood Chain'}"><i></i>${ix.ethUsd ? 'ETH ' + usd(ix.ethUsd) : 'Robinhood Chain'}</span>
+    <span class="sync ${dot}" title="${ix.error ? esc(ix.error) : 'Live data from Robinhood Chain'}"><i></i>${ix.ethUsd ? 'ETH ' + usd(ix.ethUsd) : 'Robinhood Chain'}</span>
     ${wallet.address ? `<a class="wbtn" data-go="#/profile">${avatar(wallet.address, 22)}<span class="mono">${short(wallet.address)}</span></a>`
-    : `<button class="btn sm pri" data-act="connect">Hubungkan</button>`}`;
+    : `<button class="btn sm pri" data-act="connect">Connect</button>`}`;
 }
 
 async function loadTraderBalances(addr: string) {
-  const toks = [...new Set(ix.swaps.filter((s) => s.trader === addr).map((s) => s.token))].filter((t) => ix.tokens.has(t)).slice(0, 200);
+  const toks = [...new Set(ix.trades.filter((s) => s.trader === addr).map((s) => s.token))].filter((t) => ix.tokens.has(t)).slice(0, 200);
   if (!toks.length) return;
   try {
     const r = await client().multicall({ contracts: toks.map((t) => ({ address: t as Address, abi: ERC20_ABI, functionName: 'balanceOf' as const, args: [addr as Address] as const })), allowFailure: true });
     const m = new Map<string, number>();
     toks.forEach((t, i) => { const x = r[i]; if (x.status === 'success') m.set(t, Number(formatUnits(x.result as bigint, ix.tokens.get(t)!.decimals))); });
     traderBal.set(addr, m); scheduleRender();
-  } catch { /* abaikan */ }
+  } catch { /* ignore */ }
 }
 
-/* ================= Sheet: beli / jual ================= */
+/* ================= Sheet: buy / sell ================= */
 const sw = { token: '', side: 'buy' as 'buy' | 'sell', amt: '', raw: null as bigint | null, q: null as Quote | null, err: '', busy: false, status: '', hash: '', seq: 0 };
 let quoteTimer = 0, quoteIv = 0;
 
@@ -108,16 +108,16 @@ function renderTradeSheet() {
   const t = ix.tokens.get(sw.token)!;
   const buyS = sw.side === 'buy';
   const presets = buyS ? settings.presets.map((p) => `<button class="chip" data-act="amt" data-v="${p}">${p} ETH</button>`).join('')
-    : [25, 50, 75, 100].map((p) => `<button class="chip" data-act="pct" data-v="${p}">${p === 100 ? 'Semua' : p + '%'}</button>`).join('');
+    : [25, 50, 75, 100].map((p) => `<button class="chip" data-act="pct" data-v="${p}">${p === 100 ? 'Max' : p + '%'}</button>`).join('');
   openSheet(`<div class="sw">
-    <div class="sw-head">${tokenIcon(t.symbol, sw.token, 36)}<div class="grow"><b>${esc(t.symbol)}</b><div class="t2 mono">${usdPrice(priceOf(sw.token))} · Lik ${usd(liquidityOf(sw.token))}</div></div>
+    <div class="sw-head">${tokenIcon(t.symbol, sw.token, 36)}<div class="grow"><b>${esc(t.symbol)}</b><div class="t2 mono">${usdPrice(priceOf(sw.token))} · ${t.graduated ? 'Liq ' + usd(liquidityOf(sw.token)) : Math.round(progressOf(sw.token) * 100) + '% bonded'}</div></div>
       <button class="iconbtn" data-act="close-sheet">✕</button></div>
-    <div class="seg"><button class="${buyS ? 'on buy' : ''}" data-act="side" data-v="buy">Beli</button><button class="${!buyS ? 'on sell' : ''}" data-act="side" data-v="sell">Jual</button></div>
+    <div class="seg"><button class="${buyS ? 'on buy' : ''}" data-act="side" data-v="buy">Buy</button><button class="${!buyS ? 'on sell' : ''}" data-act="side" data-v="sell">Sell</button></div>
     <label class="amt"><input id="sw-amt" inputmode="decimal" placeholder="0.0" value="${esc(sw.amt)}" autocomplete="off"><span>${buyS ? 'ETH' : esc(t.symbol)}</span></label>
     <div class="t2" id="sw-bal"></div>
     <div class="chips">${presets}</div>
     <div class="quote" id="sw-quote"></div>
-    <button class="btn big ${buyS ? 'buy' : 'sell'}" id="sw-go" data-act="go">${buyS ? 'Beli' : 'Jual'} ${esc(t.symbol)}</button>
+    <button class="btn big ${buyS ? 'buy' : 'sell'}" id="sw-go" data-act="go">${buyS ? 'Buy' : 'Sell'} ${esc(t.symbol)}</button>
     <div class="t2 center" id="sw-status"></div>
   </div>`, () => clearInterval(quoteIv));
   updateTradeSheet();
@@ -127,24 +127,25 @@ function updateTradeSheet() {
   if (!sheetOpen() || !document.getElementById('sw-amt')) return;
   const t = ix.tokens.get(sw.token)!;
   const bal = document.getElementById('sw-bal')!;
-  bal.textContent = !wallet.address ? 'Dompet belum terhubung'
-    : sw.side === 'buy' ? `Saldo: ${wallet.eth.toFixed(5)} ETH` : `Saldo: ${compact(wallet.balances.get(sw.token) || 0)} ${t.symbol}`;
+  bal.textContent = !wallet.address ? 'Wallet not connected'
+    : sw.side === 'buy' ? `Balance: ${wallet.eth.toFixed(5)} ETH` : `Balance: ${compact(wallet.balances.get(sw.token) || 0)} ${t.symbol}`;
   const qd = document.getElementById('sw-quote')!;
   const q = sw.q;
   if (sw.err) qd.innerHTML = `<div class="down">${esc(sw.err)}</div>`;
   else if (q) {
     const outSym = sw.side === 'buy' ? t.symbol : 'ETH';
     const outUsd = sw.side === 'buy' ? q.outF * priceOf(sw.token) : q.outF * ix.ethUsd;
-    qd.innerHTML = `<div class="kv"><span>Anda terima ≈</span><b class="mono">${compact(q.outF)} ${esc(outSym)} <span class="muted">(${usd(outUsd)})</span></b></div>
-      <div class="kv"><span>Minimal (slippage ${settings.slippage}%)</span><b class="mono">${compact(q.minF)} ${esc(outSym)}</b></div>
-      <div class="kv"><span>Dampak harga</span><b class="mono ${q.impact > 5 ? 'down' : ''}">${q.impact.toFixed(2)}%</b></div>
-      <div class="kv"><span>Rute</span><b>${q.path.length === 3 ? 'ETH ⇄ USDG ⇄ ' + esc(t.symbol) : 'ETH ⇄ ' + esc(t.symbol)} · Uniswap V2</b></div>`;
-  } else qd.innerHTML = `<div class="muted">Masukkan jumlah untuk melihat perkiraan</div>`;
+    qd.innerHTML = `<div class="kv"><span>You receive ≈</span><b class="mono">${compact(q.outF)} ${esc(outSym)} <span class="muted">(${usd(outUsd)})</span></b></div>
+      <div class="kv"><span>Minimum (slippage ${settings.slippage}%)</span><b class="mono">${compact(q.minF)} ${esc(outSym)}</b></div>
+      <div class="kv"><span>Price impact</span><b class="mono ${q.impact > 5 ? 'down' : ''}">${q.impact.toFixed(2)}%</b></div>
+      <div class="kv"><span>Venue</span><b>${q.venue === 'curve' ? 'Pons bonding curve' : 'Uniswap V4 (graduated)'}</b></div>
+      <div class="kv"><span>Fee</span><b>${q.venue === 'curve' ? '1%' : 'pool fee + hook'}</b></div>`;
+  } else qd.innerHTML = `<div class="muted">Enter an amount to see a quote</div>`;
   const go = document.getElementById('sw-go') as HTMLButtonElement;
   go.disabled = sw.busy;
-  go.textContent = sw.busy ? 'Memproses…' : !wallet.address ? 'Hubungkan dompet' : (sw.side === 'buy' ? 'Beli ' : 'Jual ') + t.symbol;
+  go.textContent = sw.busy ? 'Working…' : !wallet.address ? 'Connect wallet' : (sw.side === 'buy' ? 'Buy ' : 'Sell ') + t.symbol;
   const st = document.getElementById('sw-status')!;
-  st.innerHTML = sw.hash ? `<span class="up">Berhasil!</span> <a href="${EXPLORER}/tx/${sw.hash}" target="_blank" rel="noopener noreferrer">Lihat transaksi ↗</a>` : esc(sw.status);
+  st.innerHTML = sw.hash ? `<span class="up">Done!</span> <a href="${EXPLORER}/tx/${sw.hash}" target="_blank" rel="noopener noreferrer">View transaction ↗</a>` : esc(sw.status);
 }
 
 function amountIn(): bigint | null {
@@ -163,7 +164,7 @@ function requote() {
     sw.err = ''; sw.hash = '';
     if (!a || a <= 0n) { sw.q = null; updateTradeSheet(); return; }
     try { const q = await quote(sw.token, sw.side, a); if (my === sw.seq) sw.q = q; }
-    catch (e) { if (my === sw.seq) { sw.q = null; sw.err = 'Tidak bisa menghitung harga: ' + String((e as { shortMessage?: string }).shortMessage || (e as Error).message).slice(0, 120); } }
+    catch (e) { if (my === sw.seq) { sw.q = null; sw.err = 'Could not get a quote: ' + String((e as { shortMessage?: string }).shortMessage || (e as Error).message).slice(0, 120); } }
     updateTradeSheet();
   }, 350);
 }
@@ -171,74 +172,75 @@ function requote() {
 async function execTrade() {
   if (!wallet.address) return openConnect();
   const a = amountIn();
-  if (!a || a <= 0n) { sw.err = 'Masukkan jumlah'; return updateTradeSheet(); }
+  if (!a || a <= 0n) { sw.err = 'Enter an amount'; return updateTradeSheet(); }
   const liq = liquidityOf(sw.token);
+  const grad = venueOf(sw.token) === 'v4';
   const warn: string[] = [];
-  if (liq < 1000) warn.push(`likuiditas sangat rendah (${usd(liq)})`);
-  if (sw.q && sw.q.impact > 15) warn.push(`dampak harga ${sw.q.impact.toFixed(1)}%`);
-  if (warn.length && !confirm(`Peringatan: ${warn.join(' dan ')}. Anda bisa kehilangan sebagian besar dana. Lanjutkan?`)) return;
+  if (grad && liq < 1000) warn.push(`very low liquidity (${usd(liq)})`);
+  if (sw.q && sw.q.impact > 15) warn.push(`price impact of ${sw.q.impact.toFixed(1)}%`);
+  if (warn.length && !confirm(`Warning: ${warn.join(' and ')}. You could lose most of this trade. Continue?`)) return;
   sw.busy = true; sw.err = ''; sw.hash = ''; updateTradeSheet();
   const step = (m: string) => { sw.status = m; updateTradeSheet(); };
   try {
-    const h = sw.side === 'buy' ? await buy(sw.token, formatUnits(a, 18), step) : await sell(sw.token, a, step);
+    const h = sw.side === 'buy' ? await buy(sw.token, a, step) : await sell(sw.token, a, step);
     sw.hash = h; sw.status = ''; sw.amt = ''; sw.raw = null; sw.q = null;
     (document.getElementById('sw-amt') as HTMLInputElement | null)?.setAttribute('value', '');
     const inp = document.getElementById('sw-amt') as HTMLInputElement | null; if (inp) inp.value = '';
-    toast(sw.side === 'buy' ? 'Pembelian berhasil' : 'Penjualan berhasil', 'ok', { label: 'Explorer', run: () => window.open(`${EXPLORER}/tx/${h}`, '_blank', 'noopener') });
+    toast(sw.side === 'buy' ? 'Buy confirmed' : 'Sell confirmed', 'ok', { label: 'Explorer', run: () => window.open(`${EXPLORER}/tx/${h}`, '_blank', 'noopener') });
   } catch (e) {
     sw.status = ''; sw.err = (e as Error).message;
   } finally { sw.busy = false; updateTradeSheet(); }
 }
 
-/* ================= Sheet lain ================= */
+/* ================= Other sheets ================= */
 function openConnect() {
   const safeIcon = (s: string) => (/^data:image\/(png|svg\+xml|jpeg|webp|gif);/.test(s) ? `<img src="${esc(s)}" width="32" height="32" alt="">` : icon('wallet', 28));
-  openSheet(`<h3>Hubungkan dompet</h3>
+  openSheet(`<h3>Connect a wallet</h3>
     ${wallet.providers.length ? `<div class="list">${wallet.providers.map((p, i) => `<button class="row wide" data-act="connectwith" data-i="${i}">${safeIcon(p.info.icon)}<span class="grow t1">${esc(p.info.name)}</span></button>`).join('')}</div>`
-    : `<p class="muted">Tidak ada dompet yang terdeteksi di browser ini.</p>
-      <p class="small muted">Di komputer: pasang ekstensi dompet seperti MetaMask atau Rabby. Di HP: buka alamat situs ini dari browser yang ada di dalam aplikasi dompet Anda.</p>`}
-    <p class="small muted">${icon('shield', 14)} Arus tidak pernah meminta atau menyimpan seed phrase / kunci privat Anda.</p>`);
+    : `<p class="muted">No wallet detected in this browser.</p>
+      <p class="small muted">On desktop, install a wallet extension such as MetaMask or Rabby. On mobile, open this site from the browser inside your wallet app.</p>`}
+    <p class="small muted">${icon('shield', 14)} Arus never asks for or stores your seed phrase or private key.</p>`);
 }
 
 function openDeposit() {
-  openSheet(`<h3>Deposit ke Robinhood Chain</h3>
-    <p class="small muted">Kirim <b>ETH di jaringan Robinhood Chain</b> ke alamat dompet Anda di bawah. ETH dipakai untuk membeli token dan membayar gas.</p>
+  openSheet(`<h3>Deposit on Robinhood Chain</h3>
+    <p class="small muted">Send <b>ETH on Robinhood Chain</b> to your wallet address below. ETH is used to buy Pons tokens and to pay gas.</p>
     <div class="card mono brk center">${wallet.address}</div>
-    <button class="btn pri wide" data-act="copyaddr" data-a="${wallet.address}">Salin alamat</button>
-    <p class="small muted">Dari jaringan lain (mis. Ethereum atau Arbitrum), pindahkan dulu ETH Anda dengan bridge resmi Robinhood Chain. Jangan kirim dari jaringan lain langsung ke alamat ini lewat bursa yang tidak mendukung Robinhood Chain.</p>`);
+    <button class="btn pri wide" data-act="copyaddr" data-a="${wallet.address}">Copy address</button>
+    <p class="small muted">Coming from another network (e.g. Ethereum or Arbitrum)? Move your ETH with the official Robinhood Chain bridge first. Don't withdraw from an exchange that doesn't support Robinhood Chain to this address.</p>`);
 }
 
 function openFilter() {
-  openSheet(`<h3>Filter token</h3>
-    <label class="small muted">Likuiditas minimal</label>
-    <div class="chips">${[[0, 'Semua'], [1000, '$1K'], [5000, '$5K'], [20000, '$20K'], [100000, '$100K']].map(([v, l]) => `<button class="chip ${ui.minLiq === v ? 'on' : ''}" data-act="minliq" data-v="${v}">${l}</button>`).join('')}</div>
-    <label class="toggle"><input type="checkbox" data-act="hiderug" ${ui.hideRug ? 'checked' : ''}> Sembunyikan token yang likuiditasnya sudah habis (rug)</label>
-    <button class="btn pri wide" data-act="close-sheet">Selesai</button>`);
+  openSheet(`<h3>Token filter</h3>
+    <label class="small muted">Minimum liquidity / ETH raised</label>
+    <div class="chips">${[[0, 'Any'], [100, '$100'], [1000, '$1K'], [5000, '$5K'], [20000, '$20K']].map(([v, l]) => `<button class="chip ${ui.minLiq === v ? 'on' : ''}" data-act="minliq" data-v="${v}">${l}</button>`).join('')}</div>
+    <label class="toggle"><input type="checkbox" data-act="hidedead" ${ui.hideDead ? 'checked' : ''}> Apply the minimum (hide dead and emptied tokens)</label>
+    <button class="btn pri wide" data-act="close-sheet">Done</button>`);
 }
 
 function pinSheet(mode: 'set' | 'off') {
-  openSheet(`<h3>${mode === 'set' ? 'Pasang PIN' : 'Matikan PIN'}</h3>
-    <p class="small muted">${mode === 'set' ? 'PIN 4–8 angka untuk mengunci layar aplikasi ini di perangkat ini. PIN tidak bisa dipulihkan; jika lupa, hapus data situs di browser.' : 'Masukkan PIN saat ini.'}</p>
+  openSheet(`<h3>${mode === 'set' ? 'Set PIN' : 'Turn off PIN'}</h3>
+    <p class="small muted">${mode === 'set' ? 'A 4–8 digit PIN locks this app on this device. It cannot be recovered; if you forget it, clear this site\'s data in your browser.' : 'Enter your current PIN.'}</p>
     <input id="pin1" class="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off">
-    ${mode === 'set' ? '<input id="pin2" class="pin" type="password" inputmode="numeric" maxlength="8" placeholder="Ulangi PIN" autocomplete="off">' : ''}
-    <button class="btn pri wide" data-act="${mode === 'set' ? 'pinsave' : 'pinremove'}">Simpan</button>`);
+    ${mode === 'set' ? '<input id="pin2" class="pin" type="password" inputmode="numeric" maxlength="8" placeholder="Repeat PIN" autocomplete="off">' : ''}
+    <button class="btn pri wide" data-act="${mode === 'set' ? 'pinsave' : 'pinremove'}">Save</button>`);
   setTimeout(() => document.getElementById('pin1')?.focus(), 50);
 }
 
-/* ================= Kunci PIN ================= */
+/* ================= PIN lock ================= */
 const lockEl = document.getElementById('lock')!;
 function lock() {
   if (!settings.pinHash) return;
   lockEl.hidden = false;
-  lockEl.innerHTML = `<div class="lockbox"><img src="./logo.svg" width="56" height="56" alt=""><h2>Arus terkunci</h2>
-    <input id="unlock" class="pin" type="password" inputmode="numeric" maxlength="8" placeholder="Masukkan PIN" autocomplete="off">
-    <button class="btn pri wide" data-act="unlock">Buka</button><div class="t2 down" id="lockerr"></div></div>`;
+  lockEl.innerHTML = `<div class="lockbox"><img src="./logo.svg" width="56" height="56" alt=""><h2>Arus is locked</h2>
+    <input id="unlock" class="pin" type="password" inputmode="numeric" maxlength="8" placeholder="Enter PIN" autocomplete="off">
+    <button class="btn pri wide" data-act="unlock">Unlock</button><div class="t2 down" id="lockerr"></div></div>`;
   setTimeout(() => document.getElementById('unlock')?.focus(), 50);
 }
 async function tryUnlock() {
   const v = (document.getElementById('unlock') as HTMLInputElement).value;
   if ((await sha256('arus-pin:' + v)) === settings.pinHash) { lockEl.hidden = true; lockEl.innerHTML = ''; }
-  else document.getElementById('lockerr')!.textContent = 'PIN salah';
+  else document.getElementById('lockerr')!.textContent = 'Wrong PIN';
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
@@ -249,7 +251,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-/* ================= Aksi ================= */
+/* ================= Actions ================= */
 document.addEventListener('click', async (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act],[data-go]');
   if (!el) return;
@@ -257,7 +259,7 @@ document.addEventListener('click', async (e) => {
   const d = el.dataset;
   switch (d.act) {
     case 'ui': {
-      if (d.k === 'windowH' || d.k === 'slippage') break; // ditangani listener pengaturan di bawah
+      if (d.k === 'windowH' || d.k === 'slippage') break; // handled by the settings listener below
       const k = d.k as keyof typeof ui; const cur = ui[k];
       (ui as Record<string, unknown>)[k] = typeof cur === 'number' ? Number(d.v) : d.v;
       render(); break;
@@ -265,10 +267,10 @@ document.addEventListener('click', async (e) => {
     case 'back': if (history.length > 1) history.back(); else location.hash = '#/'; break;
     case 'connect': openConnect(); break;
     case 'connectwith':
-      try { await connect(wallet.providers[Number(d.i)]); closeSheet(); toast('Dompet terhubung', 'ok'); }
+      try { await connect(wallet.providers[Number(d.i)]); closeSheet(); toast('Wallet connected', 'ok'); }
       catch (err) { toast(String((err as Error).message).slice(0, 160), 'err'); }
       break;
-    case 'disconnect': disconnect(); toast('Dompet diputus dari aplikasi'); break;
+    case 'disconnect': disconnect(); toast('Wallet disconnected from the app'); break;
     case 'switch': try { await ensureChain(); } catch (err) { toast((err as Error).message, 'err'); } break;
     case 'deposit': if (wallet.address) openDeposit(); else openConnect(); break;
     case 'refreshbal': void refreshBalances(); break;
@@ -278,17 +280,17 @@ document.addEventListener('click', async (e) => {
     case 'resync': void sync(); break;
     case 'follow': {
       const on = toggleFollow(d.a!);
-      toast(on ? `Mengikuti ${nameOf(d.a!)}` : `Berhenti mengikuti ${nameOf(d.a!)}`, on ? 'ok' : '');
+      toast(on ? `Following ${nameOf(d.a!)}` : `Unfollowed ${nameOf(d.a!)}`, on ? 'ok' : '');
       render(); break;
     }
     case 'rename': {
-      const n = prompt('Nama untuk trader ini', follows[d.a!]?.name || nameOf(d.a!));
+      const n = prompt('Name for this trader', follows[d.a!]?.name || nameOf(d.a!));
       if (n !== null) { renameFollow(d.a!, n.trim().slice(0, 24)); render(); }
       break;
     }
-    case 'watch': toast(toggleWatch(d.t!) ? 'Ditambahkan ke Pantau' : 'Dihapus dari Pantau'); render(); break;
+    case 'watch': toast(toggleWatch(d.t!) ? 'Added to watchlist' : 'Removed from watchlist'); render(); break;
     case 'copyaddr':
-      try { await navigator.clipboard.writeText(d.a!); toast('Alamat disalin', 'ok'); } catch { prompt('Salin alamat:', d.a!); }
+      try { await navigator.clipboard.writeText(d.a!); toast('Address copied', 'ok'); } catch { prompt('Copy address:', d.a!); }
       break;
     case 'trade': openTrade(d.t!, d.side as 'buy' | 'sell'); break;
     case 'copytrade': openTrade(d.t!, 'buy', String(settings.copyAmount)); break;
@@ -305,28 +307,28 @@ document.addEventListener('click', async (e) => {
     case 'pinoff': pinSheet('off'); break;
     case 'pinsave': {
       const a = (document.getElementById('pin1') as HTMLInputElement).value, b = (document.getElementById('pin2') as HTMLInputElement).value;
-      if (!/^\d{4,8}$/.test(a)) return toast('PIN harus 4–8 angka', 'err');
-      if (a !== b) return toast('PIN tidak sama', 'err');
-      saveSettings({ pinHash: await sha256('arus-pin:' + a) }); closeSheet(); toast('PIN dipasang', 'ok'); render(); break;
+      if (!/^\d{4,8}$/.test(a)) return toast('PIN must be 4–8 digits', 'err');
+      if (a !== b) return toast("PINs don't match", 'err');
+      saveSettings({ pinHash: await sha256('arus-pin:' + a) }); closeSheet(); toast('PIN set', 'ok'); render(); break;
     }
     case 'pinremove': {
       const a = (document.getElementById('pin1') as HTMLInputElement).value;
-      if ((await sha256('arus-pin:' + a)) !== settings.pinHash) return toast('PIN salah', 'err');
-      saveSettings({ pinHash: '' }); closeSheet(); toast('PIN dimatikan'); render(); break;
+      if ((await sha256('arus-pin:' + a)) !== settings.pinHash) return toast('Wrong PIN', 'err');
+      saveSettings({ pinHash: '' }); closeSheet(); toast('PIN turned off'); render(); break;
     }
     case 'unlock': void tryUnlock(); break;
     case 'wipe':
-      if (!confirm('Hapus semua data lokal (yang diikuti, pantauan, cache, pengaturan)?')) break;
+      if (!confirm('Delete all local data (follows, watchlist, cache, settings)?')) break;
       clearAll(); await idbClear(); location.reload(); break;
   }
 });
 
-// chip pengaturan yang mengubah settings
+// setting chips that change persisted settings
 document.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act="ui"]');
   if (!el) return;
   const k = el.dataset.k!, v = Number(el.dataset.v);
-  if (k === 'windowH') { saveSettings({ windowH: v }); toast(`Memuat data ${v} jam terakhir…`); render(); void sync(); }
+  if (k === 'windowH') { saveSettings({ windowH: v }); toast(`Loading the last ${v}h of data…`); render(); void sync(); }
   else if (k === 'slippage') { saveSettings({ slippage: v }); render(); }
 });
 
@@ -337,7 +339,7 @@ document.addEventListener('change', async (e) => {
     saveSettings({ [k]: el.checked });
     if (k === 'notify' && el.checked && 'Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
     render();
-  } else if (el.dataset.act === 'hiderug') { ui.hideRug = el.checked; render(); }
+  } else if (el.dataset.act === 'hidedead') { ui.hideDead = el.checked; render(); }
   else if (el.dataset.set) {
     const k = el.dataset.set;
     if (k === 'presets') {
@@ -346,8 +348,8 @@ document.addEventListener('change', async (e) => {
     } else if (k === 'copyAmount') { const v = Number(el.value.replace(',', '.')); if (v > 0) saveSettings({ copyAmount: v }); }
     else if (k === 'rpc') {
       const v = el.value.trim();
-      if (!/^https:\/\/[^\s]+$/.test(v)) { toast('RPC harus berupa URL https://', 'err'); return; }
-      saveSettings({ rpc: v }); resetClients(); resetIndex(); await restore(); void sync(); toast('RPC diganti', 'ok');
+      if (!/^https:\/\/[^\s]+$/.test(v)) { toast('RPC must be an https:// URL', 'err'); return; }
+      saveSettings({ rpc: v }); resetClients(); resetIndex(); await restore(); void sync(); toast('RPC changed', 'ok');
     }
     render();
   }
@@ -363,19 +365,19 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.target as HTMLElement).id === 'unlock') void tryUnlock();
 });
 
-/* ================= Notifikasi copy-trade ================= */
-onFollowedTrade((s: Swap) => {
+/* ================= Copy-trade alerts ================= */
+onFollowedTrade((s: Trade) => {
   if (!s.buy || !settings.notify) return;
   const t = ix.tokens.get(s.token);
-  const msg = `${nameOf(s.trader!)} membeli ${t?.symbol || 'token'} senilai ${usd(s.usd)}`;
-  toast(msg, 'ok', { label: 'Salin', run: () => openTrade(s.token, 'buy', String(settings.copyAmount)) }, 8000);
+  const msg = `${nameOf(s.trader!)} bought ${usd(s.usd)} of ${t?.symbol || 'a token'}`;
+  toast(msg, 'ok', { label: 'Copy', run: () => openTrade(s.token, 'buy', String(settings.copyAmount)) }, 8000);
   if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-    const n = new Notification('Arus · trader yang Anda ikuti', { body: msg, tag: s.tx });
+    const n = new Notification('Arus · a trader you follow', { body: msg, tag: s.tx });
     n.onclick = () => { window.focus(); location.hash = '#/token/' + s.token; };
   }
 });
 
-/* ================= Mulai ================= */
+/* ================= Start ================= */
 onUpdate(() => { scheduleRender(); if (sheetOpen()) updateTradeSheet(); });
 onWallet(() => { scheduleRender(); if (sheetOpen()) updateTradeSheet(); });
 window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); render(); });

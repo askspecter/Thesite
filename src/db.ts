@@ -1,4 +1,4 @@
-// Penyimpanan cache data on-chain di IndexedDB (lebih besar dari localStorage).
+// IndexedDB cache for on-chain data (larger than localStorage).
 const DB = 'arus-cache', STORE = 'kv';
 let dbp: Promise<IDBDatabase> | null = null;
 
@@ -27,11 +27,11 @@ export async function idbSet(k: string, v: unknown): Promise<void> {
       const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(v, k);
       t.oncomplete = () => res(); t.onerror = () => rej(t.error);
     });
-  } catch { /* abaikan */ }
+  } catch { /* ignore */ }
 }
 export async function idbClear(): Promise<void> {
   try {
     const db = await open();
     await new Promise<void>((res) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).clear(); t.oncomplete = () => res(); t.onerror = () => res(); });
-  } catch { /* abaikan */ }
+  } catch { /* ignore */ }
 }

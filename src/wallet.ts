@@ -1,4 +1,4 @@
-// Koneksi dompet (EIP-6963 / window.ethereum). Kunci privat tidak pernah keluar dari dompet Anda.
+// Wallet connection (EIP-6963 / window.ethereum). Private keys never leave your wallet.
 import { createWalletClient, custom, formatEther, formatUnits, numberToHex, type Address, type EIP1193Provider, type WalletClient } from 'viem';
 import { CHAIN, DEFAULT_RPC, EXPLORER } from './config';
 import { client } from './rpc';
@@ -31,7 +31,7 @@ export function discover() {
   setTimeout(() => {
     const eth = (window as unknown as { ethereum?: EIP1193Provider }).ethereum;
     if (eth && !wallet.providers.length) {
-      wallet.providers.push({ info: { uuid: 'injected', name: 'Dompet browser', icon: '', rdns: 'injected' }, provider: eth });
+      wallet.providers.push({ info: { uuid: 'injected', name: 'Browser wallet', icon: '', rdns: 'injected' }, provider: eth });
       emit();
     }
     void autoReconnect();
@@ -45,7 +45,7 @@ async function autoReconnect() {
   try {
     const acc = (await d.provider.request({ method: 'eth_accounts' })) as string[];
     if (acc[0]) await attach(d, acc[0]);
-  } catch { /* abaikan */ }
+  } catch { /* ignore */ }
 }
 
 async function attach(d: Detail, account: string) {
@@ -60,7 +60,7 @@ async function attach(d: Detail, account: string) {
 
 export async function connect(d: Detail) {
   const acc = (await d.provider.request({ method: 'eth_requestAccounts' })) as string[];
-  if (!acc[0]) throw new Error('Tidak ada akun yang dipilih');
+  if (!acc[0]) throw new Error('No account selected');
   await attach(d, acc[0]);
   await ensureChain();
 }
@@ -71,7 +71,7 @@ export function disconnect() {
 }
 
 export async function ensureChain() {
-  const p = wallet.current?.provider; if (!p) throw new Error('Dompet belum terhubung');
+  const p = wallet.current?.provider; if (!p) throw new Error('Wallet not connected');
   if (wallet.chainId === CHAIN.id) return;
   const chainId = numberToHex(CHAIN.id);
   try {
@@ -86,11 +86,11 @@ export async function ensureChain() {
   }
   wallet.chainId = Number(await p.request({ method: 'eth_chainId' }));
   emit();
-  if (wallet.chainId !== CHAIN.id) throw new Error('Silakan pindah ke jaringan Robinhood Chain di dompet Anda');
+  if (wallet.chainId !== CHAIN.id) throw new Error('Please switch your wallet to Robinhood Chain');
 }
 
 export function walletClient(): WalletClient {
-  if (!wallet.current || !wallet.address) throw new Error('Dompet belum terhubung');
+  if (!wallet.current || !wallet.address) throw new Error('Wallet not connected');
   return createWalletClient({ account: wallet.address as Address, chain: CHAIN, transport: custom(wallet.current.provider) });
 }
 
@@ -102,7 +102,7 @@ export async function refreshBalances() {
     const c = client();
     const owner = wallet.address as Address;
     const mine = new Set<string>(myTokens);
-    for (const s of ix.swaps) if (s.trader === wallet.address) mine.add(s.token);
+    for (const s of ix.trades) if (s.trader === wallet.address) mine.add(s.token);
     const top = [...tokenStats().values()].sort((a, b) => b.vol - a.vol).slice(0, 300).map((t) => t.token.addr);
     const list = [...new Set([...mine, ...top])].filter((t) => ix.tokens.has(t));
     const [eth, res] = await Promise.all([
@@ -118,5 +118,5 @@ export async function refreshBalances() {
       } else { wallet.raw.delete(t); wallet.balances.delete(t); }
     });
     emit();
-  } catch { /* coba lagi nanti */ } finally { busy = false; }
+  } catch { /* retry later */ } finally { busy = false; }
 }

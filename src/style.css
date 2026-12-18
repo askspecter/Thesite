@@ -156,3 +156,9 @@ a.row:hover, button.row:hover { background: rgba(255, 255, 255, .02); }
 @media (max-width: 400px) { .grid4 { grid-template-columns: repeat(2, 1fr); } .big { font-size: 24px; } }
 .ti.eth { background: linear-gradient(135deg, #8aa0ff, #4b5bd6); font-size: 20px; }
 .row0 .t2 { white-space: normal; }
+.badge.grad { color: var(--a1); border-color: rgba(56, 232, 208, .35); background: rgba(56, 232, 208, .08); }
+.prog { height: 6px; border-radius: 4px; background: var(--card2); overflow: hidden; margin-top: 6px; }
+.prog.sm { height: 3px; margin-top: 4px; max-width: 160px; }
+.prog i { display: block; height: 100%; background: var(--grad); }
+.grad-card { margin: 8px 0; }
+.grad-card .t2 { margin-top: 6px; }

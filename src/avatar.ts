@@ -1,4 +1,4 @@
-// Avatar & nama samaran deterministik dari alamat dompet (tanpa layanan luar).
+// Deterministic avatar and nickname from a wallet address (no external service).
 import { follows } from './store';
 import { esc, short } from './format';
 
@@ -24,13 +24,13 @@ export function avatar(addr: string, size = 40): string {
   return `<svg class="av" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h1},70%,55%)"/><stop offset="1" stop-color="hsl(${h2},70%,45%)"/></linearGradient></defs><rect width="32" height="32" rx="16" fill="url(#${id})"/><g fill="#fff" fill-opacity=".85" transform="translate(1 1)">${cells}</g></svg>`;
 }
 
-const ADJ = ['Cepat', 'Tenang', 'Berani', 'Lincah', 'Cerdik', 'Liar', 'Sabar', 'Gesit', 'Senyap', 'Garang', 'Jeli', 'Santai', 'Kilat', 'Hoki', 'Teguh', 'Tajam'];
-const ANI = ['Elang', 'Hiu', 'Paus', 'Harimau', 'Rubah', 'Kancil', 'Komodo', 'Gajah', 'Banteng', 'Merak', 'Cendrawasih', 'Lumba', 'Badak', 'Orangutan', 'Kerbau', 'Musang'];
+const ADJ = ['Swift', 'Calm', 'Bold', 'Nimble', 'Clever', 'Wild', 'Patient', 'Quick', 'Silent', 'Fierce', 'Sharp', 'Chill', 'Lucky', 'Steady', 'Keen', 'Sly'];
+const ANI = ['Falcon', 'Shark', 'Whale', 'Tiger', 'Fox', 'Otter', 'Dragon', 'Bull', 'Bear', 'Raven', 'Panther', 'Dolphin', 'Rhino', 'Wolf', 'Lynx', 'Hawk'];
 export function nameOf(addr: string): string {
   const f = follows[addr.toLowerCase()];
   if (f?.name) return f.name;
   const b = hash(addr);
-  return ANI[b[3] % ANI.length] + ' ' + ADJ[b[4] % ADJ.length];
+  return ADJ[b[4] % ADJ.length] + ' ' + ANI[b[3] % ANI.length];
 }
 export function traderLabel(addr: string): string {
   return `<b>${esc(nameOf(addr))}</b> <span class="muted mono">${short(addr)}</span>`;

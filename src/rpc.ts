@@ -5,7 +5,7 @@ import { settings } from './store';
 let pc: PublicClient | null = null;
 let txc: PublicClient | null = null;
 
-/** Klien baca. Multicall menggabungkan banyak eth_call menjadi satu permintaan. */
+/** Read client. Multicall bundles many eth_calls into one request. */
 export function client(): PublicClient {
   if (!pc) {
     pc = createPublicClient({
@@ -17,7 +17,7 @@ export function client(): PublicClient {
   return pc;
 }
 
-/** Klien dengan JSON-RPC batch untuk mengambil banyak transaksi sekaligus. */
+/** Client with JSON-RPC batching. */
 export function txClient(): PublicClient {
   if (!txc) {
     txc = createPublicClient({

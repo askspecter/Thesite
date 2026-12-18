@@ -1,8 +1,8 @@
-// Grafik candlestick dari transaksi swap on-chain.
-import type { Swap } from './indexer';
+// Candlestick chart built from on-chain trades.
+import type { Trade } from './indexer';
 import { price } from './format';
 
-export function drawCandles(cv: HTMLCanvasElement, swaps: Swap[], tf: number) {
+export function drawCandles(cv: HTMLCanvasElement, swaps: Trade[], tf: number) {
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -11,7 +11,7 @@ export function drawCandles(cv: HTMLCanvasElement, swaps: Swap[], tf: number) {
   ctx.clearRect(0, 0, W, H);
   const asc = swaps.filter((s) => s.px > 0).slice().reverse();
   ctx.font = '11px ui-monospace,Menlo,monospace'; ctx.fillStyle = '#6b7689'; ctx.textBaseline = 'middle';
-  if (asc.length < 2) { ctx.textAlign = 'center'; ctx.fillText('Belum cukup transaksi untuk grafik', W / 2, H / 2); return; }
+  if (asc.length < 2) { ctx.textAlign = 'center'; ctx.fillText('Not enough trades for a chart yet', W / 2, H / 2); return; }
   type C = { t: number; o: number; h: number; l: number; c: number; v: number };
   const cs: C[] = [];
   for (const s of asc) {
@@ -22,7 +22,7 @@ export function drawCandles(cv: HTMLCanvasElement, swaps: Swap[], tf: number) {
   const padR = 64, padB = 18, padT = 8, plotW = W - padR, plotH = H - padB - padT, volH = plotH * 0.18;
   const cw = Math.max(3, Math.min(14, plotW / Math.max(cs.length, 30)));
   const vis = cs.slice(-Math.floor(plotW / cw));
-  // skala log agar lonjakan memecoin tetap terbaca
+  // log scale so memecoin spikes stay readable
   let hi = -Infinity, lo = Infinity, vmax = 0;
   for (const c of vis) { hi = Math.max(hi, c.h); lo = Math.min(lo, c.l); vmax = Math.max(vmax, c.v); }
   const useLog = hi / lo > 20;
