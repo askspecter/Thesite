@@ -1,41 +1,47 @@
-# PasarLatih — Simulator Trading Offline
+# Arus — Social trading on-chain di Robinhood Chain
 
-Website **simulator trading (paper trading)** yang bisa dipakai **tanpa internet**.
-Pengguna mendapat saldo virtual **$10.000** untuk berlatih membeli dan menjual aset. Harga di dalamnya dibuat oleh simulasi, jadi bukan harga pasar sungguhan.
+Website trading memecoin/token on-chain di **Robinhood Chain** (chain ID 4663) yang dilengkapi fitur sosial:
+token yang sedang tren, peringkat trader, ikuti trader, feed, dan salin trade dengan satu ketukan.
+Transaksi memakai **dompet Anda sendiri** (MetaMask, Rabby, dll.) dan dieksekusi lewat **Uniswap V2** resmi di Robinhood Chain.
 
-> Trading sungguhan tidak mungkin dilakukan tanpa internet karena order harus sampai ke bursa.
-> Website ini dibuat untuk belajar dan berlatih, tanpa memakai uang asli.
+> Arus tidak berafiliasi dengan Robinhood maupun aplikasi lain. Memecoin sangat berisiko. Banyak token baru adalah
+> penipuan (rug pull/honeypot), jadi jangan memakai uang yang tidak siap hilang.
 
 ## Fitur
-- 6 pasar simulasi: BTC, ETH, SOL, XRP, DOGE, dan Emas (XAU). Harganya bergerak setiap detik dan punya tren, koreksi, serta lonjakan.
-- Grafik candlestick dengan timeframe 5 detik, 1 menit, atau 5 menit. Grafik bisa di-zoom (scroll mouse), punya crosshair, dan menampilkan volume.
-- Order **Market** dan **Limit**, tombol 25/50/75/100%, serta biaya 0,1%.
-- Order book simulasi: klik salah satu harga untuk mengisi harga limit.
-- Portofolio dengan harga rata-rata beli, untung/rugi, order terbuka (bisa dibatalkan), dan riwayat transaksi.
-- Kecepatan waktu bisa diatur 1×, 5×, 15×, atau 60× supaya latihan lebih cepat.
-- Data tersimpan otomatis di perangkat (localStorage). Saat aplikasi dibuka lagi, pasar "berjalan" selama waktu yang terlewat (maks. 24 jam) dan order limit bisa terisi selama Anda pergi.
-- Bisa dipasang sebagai aplikasi (PWA) di HP atau laptop dan tetap berfungsi offline.
-
-## Cara memakai tanpa internet
-
-### 1. Buka langsung di satu perangkat
-Salin folder ini (atau file `index.html` saja) ke perangkat, lalu buka `index.html` dengan browser. Tidak perlu internet sama sekali.
-
-### 2. Bagikan ke banyak orang lewat WiFi/hotspot (tanpa internet)
-Satu laptop menjadi "server" dan perangkat lain terhubung ke WiFi atau hotspot yang sama:
-- **Windows:** klik dua kali `start-server.bat` (Python harus sudah terpasang).
-- **Mac/Linux:** jalankan `./start-server.sh`.
-
-Setelah itu, perangkat lain cukup membuka `http://ALAMAT-IP-LAPTOP:8000` di browser. Alamat IP-nya ditampilkan oleh script.
-Setiap orang punya akun latihan sendiri karena data disimpan di browser masing-masing.
-
-### 3. Pasang sebagai aplikasi (sekali online, lalu selamanya offline)
-Unggah folder ini ke hosting HTTPS gratis, misalnya GitHub Pages. Pengguna cukup membukanya **sekali** saat online, lalu bisa menekan "Pasang aplikasi" atau "Add to Home Screen". Sesudah itu aplikasi bisa dibuka kapan saja tanpa internet karena service worker (`sw.js`) sudah menyimpan semua filenya.
-
-## File
-| File | Isi |
+| Halaman | Isi |
 |---|---|
-| `index.html` | Seluruh aplikasi (HTML, CSS, JS dalam satu file, tanpa library dari luar) |
-| `sw.js` | Service worker untuk mode offline |
-| `manifest.webmanifest`, `icon*.{svg,png}` | Data untuk instalasi sebagai aplikasi |
-| `start-server.sh` / `start-server.bat` | Server lokal untuk berbagi lewat WiFi/hotspot |
+| **Beranda** | Nilai portofolio, Deposit, Top trader, daftar token: **Tren / Naik / Baru / ★ Pantau**, filter likuiditas |
+| **Cari** | Cari token berdasarkan nama/simbol, atau tempel alamat kontrak token maupun dompet |
+| **Feed** | Transaksi trader yang Anda ikuti, transaksi "paus" (≥ $500), dan semua transaksi. Ada tombol **Salin** di tiap transaksi beli |
+| **Trader** | Peringkat PnL per 1 jam / 6 jam / 24 jam, win rate, volume, tombol ikuti, dan sembunyikan bot |
+| **Profil trader** | PnL, posisi per token, riwayat, dan tombol ikuti / ubah nama / salin trade |
+| **Halaman token** | Grafik candlestick (1m–1j), market cap, likuiditas, volume, beli/jual, top trader, transaksi terbaru, peringatan risiko (likuiditas habis, simbol ganda, token baru), serta tombol **Beli / Jual** |
+| **Beli / Jual** | Perkiraan hasil, minimal diterima, dampak harga, slippage, simulasi transaksi sebelum dikirim ke dompet, dan approve otomatis saat menjual |
+| **Profil** | Saldo ETH dan token beserta PnL, aktivitas, Deposit, pengaturan, kunci PIN, dan hapus data |
+| **Notifikasi copy-trade** | Saat trader yang Anda ikuti membeli, muncul notifikasi dengan tombol **Salin** |
+
+## Cara kerja (tanpa server, private)
+- Semua data dibaca **langsung dari RPC Robinhood Chain** di browser Anda: event `Swap` dan `PairCreated` Uniswap V2, `Transfer`, dan Multicall3. Tidak ada backend, tidak ada akun, dan tidak ada analytics atau pelacak.
+- Daftar trader yang diikuti, pantauan, pengaturan, dan cache disimpan hanya di browser (localStorage/IndexedDB).
+- Kunci privat tidak pernah meninggalkan dompet Anda. Setiap transaksi harus Anda setujui di dompet.
+- Kunci PIN opsional mengunci layar aplikasi di perangkat tersebut.
+- Catatan: transaksi blockchain sifatnya publik dan bisa dilihat siapa pun lewat alamat dompet.
+
+Alamat kontrak (dari `deployments/json/4663.json` di repo resmi Uniswap, sudah dicek on-chain):
+UniswapV2Factory `0x8bceaa40…937f`, UniswapV2Router02 `0x89e5db8b…9eba`, WETH `0x0bd7d308…ad73`, USDG `0x5fc5360d…d168`. Semuanya ada di `src/config.ts`.
+
+## Menjalankan
+```bash
+npm install
+npm run dev      # mode pengembangan
+npm run build    # hasil statis di folder dist/
+```
+Isi folder `dist/` bisa diunggah ke hosting statis mana pun, misalnya GitHub Pages, Netlify, atau Cloudflare Pages, atau dijalankan di komputer sendiri.
+Di HP, buka alamat situs dari **browser di dalam aplikasi dompet** (MetaMask/Rabby/Coinbase Wallet) agar dompet bisa terhubung.
+
+## Batasan
+- Hanya pair **Uniswap V2** yang dipasangkan dengan WETH atau USDG yang diindeks. Pool V3/V4 belum termasuk.
+- Statistik dihitung dari rentang data yang dimuat (1, 6, atau 24 jam; atur di Profil → Pengaturan).
+- Tidak ada jumlah "followers", karena itu butuh server pusat.
+- "Salin trade" berupa notifikasi dan pembelian satu ketukan. Pembelian otomatis tanpa persetujuan dompet tidak mungkin dilakukan tanpa menyerahkan kunci privat, jadi sengaja tidak dibuat.
+- RPC publik punya batas kecepatan. Untuk pemakaian berat, isi RPC sendiri (Alchemy/QuickNode/Chainstack) di Pengaturan.
