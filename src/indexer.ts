@@ -13,6 +13,7 @@ export interface Token {
   addr: string; name: string; symbol: string; decimals: number; supply: number;
   curve?: string; creator?: string; launchTs?: number; target: number;
   quoteEth: boolean; graduated: boolean; gradTs?: number; poolId?: string;
+  logo?: string; desc?: string; // from the Pons token's logo() / description(); '' = none
 }
 export interface Trade {
   b: number; li: number; tx: string; token: string; buy: boolean;
@@ -22,6 +23,8 @@ export interface Trade {
   trader?: string; v4?: boolean; bot?: boolean;
 }
 interface RawLog { address: string; topics: string[]; data: string; blockNumber: string; transactionHash: string; logIndex: string }
+
+const META_ABI = parseAbi(['function logo() view returns (string)', 'function description() view returns (string)']);
 
 export const ERC20_ABI = parseAbi([
   'function name() view returns (string)', 'function symbol() view returns (string)',
@@ -127,20 +130,25 @@ function addToken(addr: string, p: Partial<Token>) {
 }
 
 async function fillMeta(addrs: string[]) {
-  const todo = [...new Set(addrs)].filter((a) => { const t = ix.tokens.get(a); return t && !t.symbol; });
-  for (let i = 0; i < todo.length; i += 150) {
-    const part = todo.slice(i, i + 150);
+  const todo = [...new Set(addrs)].filter((a) => { const t = ix.tokens.get(a); return t && (!t.symbol || t.logo === undefined); });
+  for (let i = 0; i < todo.length; i += 100) {
+    const part = todo.slice(i, i + 100);
     const r = await client().multicall({
-      contracts: part.flatMap((t) => (['name', 'symbol', 'decimals', 'totalSupply'] as const).map((fn) => ({ address: t as Address, abi: ERC20_ABI, functionName: fn }))),
+      contracts: part.flatMap((t) => [
+        ...(['name', 'symbol', 'decimals', 'totalSupply'] as const).map((fn) => ({ address: t as Address, abi: ERC20_ABI, functionName: fn })),
+        ...(['logo', 'description'] as const).map((fn) => ({ address: t as Address, abi: META_ABI, functionName: fn })),
+      ]),
       allowFailure: true,
     });
     part.forEach((t, j) => {
-      const [n, s, d, ts] = r.slice(j * 4, j * 4 + 4);
+      const [n, s, d, ts, lg, ds] = r.slice(j * 6, j * 6 + 6);
       const dec = d.status === 'success' ? Number(d.result) : 18;
       const clean = (v: unknown, f: string) => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) : f);
       addToken(t, {
         name: clean(n.result, 'Unnamed'), symbol: clean(s.result, t.slice(2, 6).toUpperCase()).slice(0, 16), decimals: dec,
         supply: ts.status === 'success' ? Number(formatUnits(ts.result as bigint, dec)) : 0,
+        logo: lg.status === 'success' && typeof lg.result === 'string' ? lg.result.trim().slice(0, 100_000) : '',
+        desc: ds.status === 'success' && typeof ds.result === 'string' ? ds.result.replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 600) : '',
       });
     });
   }
@@ -214,7 +222,7 @@ async function processRange(lo: number, hi: number, forward: boolean) {
     const r = await rawMulti(unknownQuote.map((c) => ({ to: c, data: CURVE_SEL.isEth })));
     unknownQuote.forEach((c, i) => { const t = ix.tokens.get(ix.curveToken.get(c)!); if (t) t.quoteEth = !!r[i] && BigInt(r[i]!) === 1n; });
   }
-  await fillMeta([...ix.tokens.values()].filter((t) => !t.symbol).map((t) => t.addr));
+  await fillMeta([...ix.tokens.values()].filter((t) => !t.symbol || t.logo === undefined).map((t) => t.addr));
 
   const out: Trade[] = [];
   for (const l of curveLogs) {

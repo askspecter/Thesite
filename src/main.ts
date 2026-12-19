@@ -277,6 +277,7 @@ document.addEventListener('click', async (e) => {
     case 'filter': openFilter(); break;
     case 'minliq': ui.minLiq = Number(d.v); openFilter(); render(); break;
     case 'close-sheet': closeSheet(); break;
+    case 'logos': saveSettings({ logos: d.v as 'all' | 'ipfs' | 'off' }); render(); break;
     case 'resync': void sync(); break;
     case 'follow': {
       const on = toggleFollow(d.a!);
@@ -346,7 +347,11 @@ document.addEventListener('change', async (e) => {
       const p = el.value.split(/[,\s]+/).map(Number).filter((x) => x > 0 && x < 1000).slice(0, 6);
       if (p.length) saveSettings({ presets: p });
     } else if (k === 'copyAmount') { const v = Number(el.value.replace(',', '.')); if (v > 0) saveSettings({ copyAmount: v }); }
-    else if (k === 'rpc') {
+    else if (k === 'ipfsGateway') {
+      const v = el.value.trim();
+      if (!/^https:\/\/[^\s?#]+\/$/.test(v)) { toast('Gateway must be an https:// URL ending in /', 'err'); return; }
+      saveSettings({ ipfsGateway: v });
+    } else if (k === 'rpc') {
       const v = el.value.trim();
       if (!/^https:\/\/[^\s]+$/.test(v)) { toast('RPC must be an https:// URL', 'err'); return; }
       saveSettings({ rpc: v }); resetClients(); resetIndex(); await restore(); void sync(); toast('RPC changed', 'ok');

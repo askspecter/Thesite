@@ -232,6 +232,7 @@ export function token(addr: string): string {
       <div class="mono small muted">${short(addr)} <button class="iconbtn sm" data-act="copyaddr" data-a="${addr}">${icon('copy', 14)}</button>
       <a class="iconbtn sm" href="${EXPLORER}/token/${addr}" target="_blank" rel="noopener noreferrer">${icon('ext', 14)}</a></div></div>
   </section>
+  ${t.desc && t.desc.toLowerCase() !== t.name.toLowerCase() ? `<p class="small muted tok-desc">${esc(t.desc)}</p>` : ''}
   <div class="price-line"><span class="big mono">${usdPrice(price)}</span>
     ${s && isFinite(s.ch1h) ? `<span class="mono ${cls(s.ch1h)}">${pct(s.ch1h)} 1h</span>` : ''}</div>
   <div class="badges">${s ? riskBadges(s) : ''}</div>
@@ -305,13 +306,16 @@ export function profile(): string {
     <label class="toggle"><input type="checkbox" data-act="setbool" data-k="notify" ${settings.notify ? 'checked' : ''}> ${icon('bell', 16)} Alert me when a trader I follow buys</label>
     <label class="toggle"><input type="checkbox" data-act="setbool" data-k="hideBots" ${settings.hideBots ? 'checked' : ''}> Hide bots in feed & leaderboard</label>
     <label class="toggle"><input type="checkbox" data-act="setbool" data-k="approveMax" ${settings.approveMax ? 'checked' : ''}> Unlimited approvals when selling graduated tokens (convenient, less safe)</label>
+    <label>Token logos <span class="t2">Logos are links chosen by each token's creator. Loading one contacts that site.</span>
+      <div class="chips">${([['all', 'Show all'], ['ipfs', 'IPFS only'], ['off', 'Off']] as const).map(([v, l]) => `<button class="chip ${settings.logos === v ? 'on' : ''}" data-act="logos" data-v="${v}">${l}</button>`).join('')}</div></label>
+    <label>IPFS gateway<input id="set-gw" data-set="ipfsGateway" value="${esc(settings.ipfsGateway)}" spellcheck="false"></label>
     <label>Robinhood Chain RPC<input id="set-rpc" data-set="rpc" value="${esc(settings.rpc)}" spellcheck="false"></label>
   </section>
   <div class="sec-h"><h3>Privacy & security</h3></div>
   <section class="card form">
     <div class="row0">${icon('lock', 18)}<div class="grow">PIN lock ${settings.pinHash ? '<span class="badge">on</span>' : ''}<div class="t2">Locks this app after ${settings.lockMin} minutes in the background.</div></div>
       <button class="btn sm" data-act="${settings.pinHash ? 'pinoff' : 'pinon'}">${settings.pinHash ? 'Turn off' : 'Set PIN'}</button></div>
-    <div class="row0">${icon('shield', 18)}<div class="grow t2">No server, no account, no trackers. Follows, watchlist and cache live only in this browser. The app only talks to the RPC above. Blockchain transactions are still public.</div></div>
+    <div class="row0">${icon('shield', 18)}<div class="grow t2">No server, no account, no trackers. Follows, watchlist and cache live only in this browser. The app talks to the RPC above and, for token logos, to the image hosts (turn logos off above to avoid that). Blockchain transactions are still public.</div></div>
     <button class="btn" data-act="wipe">Delete all local data</button>
   </section>
   <p class="note">Arus is an independent interface and is not affiliated with Robinhood or Pons. Memecoins are extremely risky: many new tokens go to zero. Check the contract address and liquidity, and never trade money you can't afford to lose.</p>`;

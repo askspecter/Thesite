@@ -27,8 +27,13 @@ there is no backend, no account and no tracking.
 - **Profile**: wallet balances, PnL per holding, activity and settings (slippage, quick-buy
   amounts, history window, RPC).
 - **Privacy**: the optional PIN screen lock, follows, watchlist and cache are stored only
-  in this browser. The app only talks to the RPC you choose. Arus never asks for a seed
-  phrase or private key.
+  in this browser. The app talks to the RPC you choose and, for token logos, to the image
+  hosts. Arus never asks for a seed phrase or private key.
+- **Token logos** come from each Pons token's on-chain `logo()` link. IPFS logos are loaded
+  through one gateway (default `gateway.pinata.cloud`, changeable in Settings). Other links
+  are loaded only over https and without a referrer. Each logo link was chosen by the
+  token's creator, so loading it reveals your IP address to that host. Choose
+  *IPFS only* or *Off* in Settings to avoid that.
 
 ## How the data works
 

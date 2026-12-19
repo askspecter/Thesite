@@ -1,5 +1,6 @@
 // Deterministic avatar and nickname from a wallet address (no external service).
-import { follows } from './store';
+import { follows, settings } from './store';
+import { ix } from './indexer';
 import { esc, short } from './format';
 
 function hash(s: string): number[] {
@@ -36,9 +37,54 @@ export function traderLabel(addr: string): string {
   return `<b>${esc(nameOf(addr))}</b> <span class="muted mono">${short(addr)}</span>`;
 }
 
+const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{50,})((?:\/[^?#\s]*)?)$/;
+const badLogo = new Set<string>(); // URLs that failed to load this session
+const goodLogo = new Set<string>(); // URLs already loaded, shown at once on re-render
+
+/**
+ * Turn a creator-supplied logo link into a safe image URL, or '' when we won't load it.
+ * IPFS content (ipfs://, bare CIDs, any …/ipfs/<cid> gateway link) goes through the one gateway
+ * set in Settings; other links must be plain https on a public host; data: only for raster images.
+ */
+export function logoUrl(raw: string | undefined): string {
+  if (!raw || settings.logos === 'off') return '';
+  const s = raw.trim();
+  let cid = '';
+  if (/^ipfs:\/\//i.test(s)) cid = s.replace(/^ipfs:\/\/(ipfs\/)?/i, '');
+  else if (CID.test(s)) cid = s;
+  else { const m = s.match(/^https?:\/\/[^/]+\/ipfs\/([^?#\s]+)/i); if (m && CID.test(m[1])) cid = m[1]; }
+  let url = '';
+  if (cid && CID.test(cid)) {
+    const gw = settings.ipfsGateway.endsWith('/') ? settings.ipfsGateway : settings.ipfsGateway + '/';
+    url = gw + cid;
+  } else if (settings.logos === 'all') {
+    if (/^data:image\/(png|jpe?g|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(s) && s.length < 150_000) return s;
+    try {
+      const u = new URL(s);
+      const h = u.hostname;
+      const privateHost = h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || /^[\d.]+$/.test(h) || h.includes(':');
+      if (u.protocol === 'https:' && !privateHost && !u.username && !u.password) url = u.href;
+    } catch { /* not a URL */ }
+  }
+  return url && !badLogo.has(url) ? url : '';
+}
+
+// A logo stays invisible until it has loaded, so the letter icon shows meanwhile; broken ones are
+// removed. CSP blocks inline onload/onerror, so listen globally in the capture phase.
+document.addEventListener('load', (e) => {
+  const el = e.target as HTMLElement;
+  if (el instanceof HTMLImageElement && el.classList.contains('tlogo')) { goodLogo.add(el.getAttribute('src')!); el.classList.add('ok'); }
+}, true);
+document.addEventListener('error', (e) => {
+  const el = e.target as HTMLElement;
+  if (el instanceof HTMLImageElement && el.classList.contains('tlogo')) { badLogo.add(el.getAttribute('src')!); el.remove(); }
+}, true);
+
 export function tokenIcon(symbol: string, addr: string, size = 40): string {
   const b = hash(addr);
   const hue = (b[5] * 360) / 256;
   const t = esc((symbol || '?').replace(/^\$/, '').slice(0, 2).toUpperCase());
-  return `<span class="ti" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px;background:linear-gradient(135deg,hsl(${hue},65%,50%),hsl(${(hue + 50) % 360},70%,35%))">${t}</span>`;
+  const src = logoUrl(ix.tokens.get(addr.toLowerCase())?.logo);
+  const img = src ? `<img class="tlogo${goodLogo.has(src) ? ' ok' : ''}" src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
+  return `<span class="ti" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px;background:linear-gradient(135deg,hsl(${hue},65%,50%),hsl(${(hue + 50) % 360},70%,35%))">${t}${img}</span>`;
 }

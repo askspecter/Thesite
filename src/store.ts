@@ -12,11 +12,14 @@ export interface Settings {
   pinHash: string;
   lockMin: number;
   approveMax: boolean; // unlimited approvals (convenient, less safe)
+  logos: 'all' | 'ipfs' | 'off'; // which token logos to load (each load contacts the image host)
+  ipfsGateway: string; // gateway used for every IPFS logo
 }
 
 const DEF: Settings = {
   rpc: DEFAULT_RPC, windowH: 6, slippage: 5, hideBots: true,
   presets: [0.005, 0.01, 0.05, 0.1], copyAmount: 0.01, notify: true, pinHash: '', lockMin: 5, approveMax: false,
+  logos: 'all', ipfsGateway: 'https://gateway.pinata.cloud/ipfs/',
 };
 
 function read<T>(k: string, d: T): T {
